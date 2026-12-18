@@ -39,6 +39,7 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     // Lets the app hold CONFIGURE_WIFI_DISPLAY (a signature permission no normal app can ever get)
     // by running the privileged half of this code as a Shizuku-managed UserService - the same
     // app_process-as-shell mechanism this project used manually all day, now self-contained.

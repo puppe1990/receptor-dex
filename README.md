@@ -17,9 +17,9 @@ Miracast / Wi-Fi Display **receiver (sink) for Android TV** that lets you use **
 
 ## User guide
 
-**Requirements:** an Android TV with network ADB (port 5555) enabled, and a Samsung phone with DeX.
+**Requirements:** an Android TV with network ADB enabled, [Shizuku](https://github.com/RikkaApps/Shizuku/releases) installed on the TV, and a Samsung phone with DeX. The app detects the configured ADB port and supports the HY300 (3268) as well as the standard port (5555).
 
-1. Install the APK from [Releases](../../releases): `adb connect TV_IP:5555` then `adb install -r ReceptorDeX-v1.0.apk`.
+1. Install the APK from [Releases](../../releases): `adb connect TV_IP:ADB_PORT` then `adb install -r ReceptorDeX-v1.0.apk`.
 2. Open **Receptor DeX** and grant the permissions (location → "Allow all the time", in Settings). The first
    time, accept the ADB key prompt on the TV ("Always allow from this computer"; focus starts on "Cancel",
    move it to "Allow"). The app starts Shizuku by itself.
@@ -48,7 +48,7 @@ deliberate (pre-Android-13 P2P permission path), so it is not suitable for Googl
 
 ## Build
 
-`./gradlew assembleRelease` (JDK 17, Android SDK). The release APK is signed with the debug key; sign it with your own to distribute it.
+`bash gradlew testDebugUnitTest assembleRelease` (JDK 17, Android SDK). The release APK is signed with the debug key; sign it with your own to distribute it.
 
 ## Contributing
 
