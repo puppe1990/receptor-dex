@@ -10,6 +10,7 @@ import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.net.wifi.p2p.WifiP2pManager;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -49,12 +50,17 @@ public class WfdService extends Service {
     private Surface surface;       // main thread only
     private RtpReceiver pendingReceiver; // opened before SETUP, handed to the session after PLAY
     private long lastIdrRequestMs;
-    private IWfdPrivileged privileged;
+    private volatile IWfdPrivileged privileged;
     private volatile boolean dialedOut = false;
     private volatile boolean scanning = false;
     private volatile State state = State.IDLE;
 
     private boolean userServiceBound;
+    private volatile boolean sinkReady;
+
+    boolean isSinkReady() {
+        return sinkReady;
+    }
 
     // --- starting Shizuku by ourselves -------------------------------------------------------
     private volatile String shizukuStartStatus = "";
@@ -205,8 +211,17 @@ public class WfdService extends Service {
                 privileged = IWfdPrivileged.Stub.asInterface(b);
                 line("Shizuku service connected; advertising sink via privileged process");
                 try {
-                    boolean ok = privileged.advertiseSink("Philips OLED718", RtspSink.CONTROL_PORT);
-                    line("advertiseSink -> " + ok);
+                    IWfdPrivileged service = privileged;
+                    new Thread(() -> {
+                        try {
+                            boolean ok = service.advertiseSink(ReceiverDevice.name(Build.DEVICE),
+                                    RtspSink.CONTROL_PORT);
+                            if (privileged == service) sinkReady = ok;
+                            line("advertiseSink -> " + ok);
+                        } catch (Exception e) {
+                            line("advertiseSink call failed: " + e);
+                        }
+                    }, "wfd-advertise").start();
                 } catch (Exception e) {
                     line("advertiseSink call failed: " + e);
                 }
@@ -214,6 +229,7 @@ public class WfdService extends Service {
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             privileged = null;
+            sinkReady = false;
             userServiceBound = false;
             line("Shizuku service disconnected");
         }
@@ -363,13 +379,15 @@ public class WfdService extends Service {
         handler.postDelayed(shizukuWatchdog, 3000);
         setState(State.LISTENING);
 
-        mgr.startListening(ch, listener("startListening"));
-        handler.postDelayed(new Runnable() {
-            @Override public void run() {
-                mgr.startListening(ch, listener("startListening (renew)"));
-                handler.postDelayed(this, 90000);
-            }
-        }, 90000);
+        if (!ReceiverDevice.isHy300(Build.DEVICE)) {
+            mgr.startListening(ch, listener("startListening"));
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    mgr.startListening(ch, listener("startListening (renew)"));
+                    handler.postDelayed(this, 90000);
+                }
+            }, 90000);
+        }
         handler.postDelayed(new Runnable() {
             @Override public void run() {
                 requestGroupInfo();
@@ -412,7 +430,9 @@ public class WfdService extends Service {
      * startListening() ran without location access and failed, so run the startup steps again. */
     void retryStartup() {
         handler.post(() -> {
-            if (mgr != null && ch != null) mgr.startListening(ch, listener("startListening (retry)"));
+            if (mgr != null && ch != null && !ReceiverDevice.isHy300(Build.DEVICE)) {
+                mgr.startListening(ch, listener("startListening (retry)"));
+            }
             setupShizuku();
         });
     }

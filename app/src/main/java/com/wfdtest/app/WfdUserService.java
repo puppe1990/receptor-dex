@@ -4,18 +4,26 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.net.wifi.p2p.WifiP2pManager;
 import android.net.wifi.p2p.WifiP2pWfdInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.util.Log;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
- * Runs as a Shizuku UserService: a process with uid 2000 (shell), the identity that holds
- * CONFIGURE_WIFI_DISPLAY. The permission itself is checked by calling UID, but WifiP2pManager also
+ * Runs as a Shizuku UserService with the receiver's privileged identity (shell or root).
+ * CONFIGURE_WIFI_DISPLAY is checked by calling UID, but WifiP2pManager also
  * checks that the caller's package name belongs to that uid - hence the ShellContext wrapper below.
  */
 public class WfdUserService extends IWfdPrivileged.Stub {
 
     private static final String TAG = "WfdUserService";
     private final Context context;
+    private HandlerThread wifiThread;
 
     /** Confirmed necessary again here (same finding as the app's very first probes, back when it
      * ran as a raw app_process): WifiP2pManager.initialize() checks that the calling package
@@ -63,13 +71,17 @@ public class WfdUserService extends IWfdPrivileged.Stub {
             return false;
         }
         try {
-            Looper.prepare(); // ActionListener callbacks need a Looper on this thread
+            if (wifiThread == null) {
+                wifiThread = new HandlerThread("wfd-privileged-wifi");
+                wifiThread.start();
+            }
+            Looper looper = wifiThread.getLooper();
             WifiP2pManager mgr = (WifiP2pManager) context.getSystemService(Context.WIFI_P2P_SERVICE);
             if (mgr == null) {
                 Log.e(TAG, "no WifiP2pManager");
                 return false;
             }
-            WifiP2pManager.Channel ch = mgr.initialize(context, Looper.myLooper(), null);
+            WifiP2pManager.Channel ch = mgr.initialize(context, looper, null);
             if (ch == null) {
                 Log.e(TAG, "channel init failed");
                 return false;
@@ -90,7 +102,9 @@ public class WfdUserService extends IWfdPrivileged.Stub {
                     Log.w(TAG, "action failed, reason=" + reason);
                 }
             };
-            mgr.setWfdInfo(ch, wfd, noop);
+            if (!awaitAction("setWfdInfo", listener -> mgr.setWfdInfo(ch, wfd, listener))) {
+                return false;
+            }
             try {
                 java.lang.reflect.Method setName = WifiP2pManager.class.getMethod(
                         "setDeviceName", WifiP2pManager.Channel.class, String.class,
@@ -107,11 +121,48 @@ public class WfdUserService extends IWfdPrivileged.Stub {
                 Log.w(TAG, "setMiracastMode not available: " + t);
             }
 
+            // On HY300 Android 12, startListening also checks NETWORK_SETTINGS. Run it through
+            // the root Shizuku service, with a live Looper to receive its actual result.
+            if (ReceiverDevice.isHy300(Build.DEVICE)) {
+                if (!awaitAction("startListening (privileged)",
+                        listener -> mgr.startListening(ch, listener))) return false;
+                Handler wifiHandler = new Handler(looper);
+                wifiHandler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        mgr.startListening(ch, noop);
+                        wifiHandler.postDelayed(this, 90_000);
+                    }
+                }, 90_000);
+            }
+
             Log.i(TAG, "advertiseSink done: " + deviceName + " port=" + controlPort);
             return true;
         } catch (Throwable t) {
             Log.e(TAG, "advertiseSink failed", t);
             return false;
         }
+    }
+
+    private static boolean awaitAction(String name,
+            java.util.function.Consumer<WifiP2pManager.ActionListener> action) throws InterruptedException {
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicBoolean success = new AtomicBoolean();
+        action.accept(new WifiP2pManager.ActionListener() {
+            @Override public void onSuccess() {
+                Log.i(TAG, name + " -> success");
+                success.set(true);
+                completed.countDown();
+            }
+
+            @Override public void onFailure(int reason) {
+                Log.w(TAG, name + " -> FAILED reason=" + reason);
+                completed.countDown();
+            }
+        });
+        if (!completed.await(5, TimeUnit.SECONDS)) {
+            Log.w(TAG, name + " timed out");
+            return false;
+        }
+        return success.get();
     }
 }

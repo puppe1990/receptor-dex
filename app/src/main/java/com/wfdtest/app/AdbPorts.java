@@ -13,7 +13,7 @@ final class AdbPorts {
         addPort(ports, running);
         addPort(ports, persistent);
         // HY300 firmware exposes adbd on 3268 even if its properties are hidden from apps.
-        if ("rk3326_sgo".equals(device)) ports.add(3268);
+        if (ReceiverDevice.isHy300(device)) ports.add(3268);
         ports.add(5555);
         return new ArrayList<>(ports);
     }

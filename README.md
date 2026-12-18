@@ -19,6 +19,8 @@ Miracast / Wi-Fi Display **receiver (sink) for Android TV** that lets you use **
 
 **Requirements:** an Android TV with network ADB enabled, [Shizuku](https://github.com/RikkaApps/Shizuku/releases) installed on the TV, and a Samsung phone with DeX. The app detects the configured ADB port and supports the HY300 (3268) as well as the standard port (5555).
 
+The HY300 `rk3326_sgo` Android 12 userdebug firmware denies the shell identity permission to configure Wi-Fi Display and denies normal apps permission to listen for Wi-Fi Direct peers. On this device the receiver uses the built-in `su 0` to start Shizuku as root and performs Wi-Fi Direct listening in its privileged service. Other receivers retain shell startup. If Shizuku is already running in shell mode on the HY300, stop it before opening the receiver.
+
 1. Install the APK from [Releases](../../releases): `adb connect TV_IP:ADB_PORT` then `adb install -r ReceptorDeX-v1.0.apk`.
 2. Open **Receptor DeX** and grant the permissions (location → "Allow all the time", in Settings). The first
    time, accept the ADB key prompt on the TV ("Always allow from this computer"; focus starts on "Cancel",
@@ -49,6 +51,8 @@ deliberate (pre-Android-13 P2P permission path), so it is not suitable for Googl
 ## Build
 
 `bash gradlew testDebugUnitTest assembleRelease` (JDK 17, Android SDK). The release APK is signed with the debug key; sign it with your own to distribute it.
+
+On an authorized HY300 with the APK installed and Shizuku granted access, run `bash scripts/check-hy300.sh ADB_SERIAL` to check the privileged Wi-Fi Direct advertisement and listening callbacks on the device.
 
 ## Contributing
 

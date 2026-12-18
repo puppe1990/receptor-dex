@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -252,11 +253,14 @@ public class MainActivity extends Activity {
                     + "(cuidado: el foco cae en \"Cancelar\"). Si no lo ves, pulsa Atrás.");
         } else if (!allowed) {
             text.append("Acepta el aviso de Shizuku para autorizar esta app.");
-        } else {
-            text.append("Todo listo. En el móvil abre Samsung DeX y elige \"Philips OLED718\".\n"
+        } else if (bound && service != null && service.isSinkReady()) {
+            text.append("Todo listo. En el móvil abre Samsung DeX y elige \""
+                    + ReceiverDevice.name(Build.DEVICE) + "\".\n"
                     + "Cada móvil nuevo tendrá que ser aceptado aquí, con esta app abierta.\n"
                     + "Tecla Menú del mando: gestionar los dispositivos de confianza.\n"
                     + "Mando durante la sesión: pulsa Info para ver los botones.");
+        } else {
+            text.append("Configurando el receptor Wi-Fi Direct. Comprueba el servicio Shizuku y los permisos si no aparece en DeX.");
         }
         setupPanel.setText(text);
         setupPanel.setVisibility(View.VISIBLE);

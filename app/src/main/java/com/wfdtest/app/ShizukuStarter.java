@@ -39,7 +39,8 @@ final class ShizukuStarter {
         } catch (PackageManager.NameNotFoundException e) {
             throw new IllegalStateException("Shizuku no está instalado en la tele.");
         }
-        String command = shizuku.nativeLibraryDir + "/libshizuku.so";
+        String command = ReceiverDevice.starterCommand(Build.DEVICE,
+                shizuku.nativeLibraryDir + "/libshizuku.so");
 
         File privateKey = new File(context.getFilesDir(), "adbkey");
         File publicKey = new File(context.getFilesDir(), "adbkey.pub");
