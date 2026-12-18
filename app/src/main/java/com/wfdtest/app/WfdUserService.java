@@ -64,6 +64,16 @@ public class WfdUserService extends IWfdPrivileged.Stub {
         System.exit(0);
     }
 
+    @Override public String[] peerAddresses(String interfaceName) {
+        try {
+            return PeerAddresses.fromArp(java.nio.file.Files.readAllLines(
+                    java.nio.file.Paths.get("/proc/net/arp")), interfaceName).toArray(new String[0]);
+        } catch (Exception e) {
+            Log.w(TAG, "ARP neighbors unavailable: " + e);
+            return new String[0];
+        }
+    }
+
     @Override
     public boolean advertiseSink(String deviceName, int controlPort) {
         if (context == null) {

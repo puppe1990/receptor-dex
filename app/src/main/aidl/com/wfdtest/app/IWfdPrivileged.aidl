@@ -9,4 +9,7 @@ interface IWfdPrivileged {
     /** Advertises this device as a WFD primary sink and enables Miracast sink mode. Device name
      * and control port match what the (normal, non-privileged) app's own RtspSink listens on. */
     boolean advertiseSink(String deviceName, int controlPort) = 1;
+
+    /** Resolved ARP neighbors on the current Wi-Fi Direct interface. */
+    String[] peerAddresses(String interfaceName) = 2;
 }

@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.net.wifi.p2p.WifiP2pManager;
+import android.net.wifi.p2p.WifiP2pInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -203,7 +204,7 @@ public class WfdService extends Service {
                     .daemon(false)
                     .processNameSuffix("privileged")
                     .debuggable(false)
-                    .version(1);
+                    .version(2);
 
     private final ServiceConnection userServiceConnection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder b) {
@@ -531,40 +532,50 @@ public class WfdService extends Service {
             if (info.groupFormed && !dialedOut && !scanning) {
                 scanning = true;
                 setState(State.CONNECTING);
-                new Thread(this::findPeerAndConnect, "find-peer").start();
+                new Thread(() -> findPeerAndConnect(info), "find-peer").start();
             }
         });
     }
 
-    /** DeX's phone-side RTSP server listens on ITS OWN p2p IP, not ours. /proc/net/arp is access-
-     * denied to a normal app on this Android version (confirmed live), and WifiP2pDevice carries no
-     * IP - so knock on the whole /24 in parallel (short timeout each) and hand the live socket that
-     * answers straight to RtspSink, with no second connect. */
-    private void findPeerAndConnect() {
-        java.util.List<Integer> order = new java.util.ArrayList<>();
-        for (int i = 90; i <= 99; i++) order.add(i);
-        for (int i = 2; i <= 254; i++) if (i < 90 || i > 99) order.add(i);
+    /** The phone exposes RTSP on its Wi-Fi Direct IP. Ask the privileged service for resolved
+     * neighbors first; probe the group subnet only when there is no reachable known peer. */
+    private void findPeerAndConnect(WifiP2pInfo info) {
+        String ownerAddress = info.groupOwnerAddress == null ? null : info.groupOwnerAddress.getHostAddress();
+        java.util.List<String> neighbors = java.util.Collections.emptyList();
+        IWfdPrivileged service = privileged;
+        android.net.wifi.p2p.WifiP2pGroup group = lastGroup;
+        if (info.isGroupOwner && service != null && group != null) {
+            try {
+                neighbors = java.util.Arrays.asList(service.peerAddresses(group.getInterface()));
+            } catch (Exception e) {
+                line("could not get P2P neighbors: " + e);
+            }
+        }
 
         java.net.Socket found = null;
+        java.util.List<String> preferred = PeerAddresses.preferred(info.isGroupOwner, ownerAddress, neighbors);
+        for (String address : preferred) {
+            found = connectPeer(address, 1200);
+            if (found != null) break;
+        }
+        java.util.List<String> order = info.isGroupOwner ? PeerAddresses.fallback(ownerAddress)
+                : java.util.Collections.emptyList();
+        order.removeAll(preferred);
         for (int batchStart = 0; batchStart < order.size() && found == null; batchStart += 8) {
-            java.util.List<Integer> batch = order.subList(batchStart, Math.min(batchStart + 8, order.size()));
+            java.util.List<String> batch = order.subList(batchStart, Math.min(batchStart + 8, order.size()));
             final java.net.Socket[] slot = new java.net.Socket[1];
             java.util.List<Thread> threads = new java.util.ArrayList<>();
-            for (int i : batch) {
-                final String candidate = "192.168.49." + i;
+            for (String candidate : batch) {
                 Thread t = new Thread(() -> {
-                    try {
-                        java.net.Socket s = new java.net.Socket();
-                        s.connect(new java.net.InetSocketAddress(candidate, RtspSink.CONTROL_PORT), 250);
+                    java.net.Socket s = connectPeer(candidate, 250);
+                    if (s != null) {
                         synchronized (slot) {
                             if (slot[0] == null) {
                                 slot[0] = s;
-                                line("found peer at " + candidate);
                             } else {
-                                s.close();
+                                try { s.close(); } catch (java.io.IOException ignored) {}
                             }
                         }
-                    } catch (Exception ignored) {
                     }
                 });
                 threads.add(t);
@@ -581,11 +592,23 @@ public class WfdService extends Service {
 
         if (found != null) {
             dialedOut = true;
+            line("found peer at " + found.getInetAddress().getHostAddress());
             rtsp.useSocket(found);
         } else {
-            line("no peer answered on " + RtspSink.CONTROL_PORT + " across the /24; will retry");
+            line("no P2P peer answered on " + RtspSink.CONTROL_PORT + "; will retry");
         }
         scanning = false;
+    }
+
+    private java.net.Socket connectPeer(String address, int timeout) {
+        java.net.Socket socket = new java.net.Socket();
+        try {
+            socket.connect(new java.net.InetSocketAddress(address, RtspSink.CONTROL_PORT), timeout);
+            return socket;
+        } catch (Exception e) {
+            try { socket.close(); } catch (java.io.IOException ignored) {}
+            return null;
+        }
     }
 
     private WifiP2pManager.ActionListener listener(String name) {
