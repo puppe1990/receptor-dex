@@ -54,6 +54,7 @@ public class WfdService extends Service {
     private volatile IWfdPrivileged privileged;
     private volatile boolean dialedOut = false;
     private volatile boolean scanning = false;
+    private volatile String lastPeerAddress;
     private volatile State state = State.IDLE;
 
     private boolean userServiceBound;
@@ -239,6 +240,7 @@ public class WfdService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        lastPeerAddress = getSharedPreferences("connection", MODE_PRIVATE).getString("last_peer", null);
         handler = new Handler(Looper.getMainLooper());
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification("Arrancando..."));
@@ -486,6 +488,7 @@ public class WfdService extends Service {
             return;
         }
         session = new StreamSession(this, receiver, surface, this::line, this::requestIdr);
+        getSharedPreferences("connection", MODE_PRIVATE).edit().putString("last_peer", lastPeerAddress).apply();
         line("stream session started");
         handler.postDelayed(statsReporter, 3000);
     }
@@ -541,28 +544,15 @@ public class WfdService extends Service {
      * neighbors first; probe the group subnet only when there is no reachable known peer. */
     private void findPeerAndConnect(WifiP2pInfo info) {
         String ownerAddress = info.groupOwnerAddress == null ? null : info.groupOwnerAddress.getHostAddress();
-        java.util.List<String> neighbors = java.util.Collections.emptyList();
-        IWfdPrivileged service = privileged;
-        android.net.wifi.p2p.WifiP2pGroup group = lastGroup;
-        if (info.isGroupOwner && service != null && group != null) {
-            try {
-                neighbors = java.util.Arrays.asList(service.peerAddresses(group.getInterface()));
-            } catch (Exception e) {
-                line("could not get P2P neighbors: " + e);
-            }
-        }
-
-        java.net.Socket found = null;
-        java.util.List<String> preferred = PeerAddresses.preferred(info.isGroupOwner, ownerAddress, neighbors);
-        for (String address : preferred) {
-            found = connectPeer(address, 1200);
-            if (found != null) break;
-        }
+        java.net.Socket found = connectPreferred(info, ownerAddress);
         java.util.List<String> order = info.isGroupOwner ? PeerAddresses.fallback(ownerAddress)
                 : java.util.Collections.emptyList();
-        order.removeAll(preferred);
-        for (int batchStart = 0; batchStart < order.size() && found == null; batchStart += 8) {
-            java.util.List<String> batch = order.subList(batchStart, Math.min(batchStart + 8, order.size()));
+        for (int batchStart = 0; batchStart < order.size() && found == null; batchStart += 16) {
+            // DHCP and the phone's RTSP listener can become ready while we are probing the subnet.
+            // Refresh the known neighbors every batch so a resolved peer is retried immediately.
+            found = connectPreferred(info, ownerAddress);
+            if (found != null) break;
+            java.util.List<String> batch = order.subList(batchStart, Math.min(batchStart + 16, order.size()));
             final java.net.Socket[] slot = new java.net.Socket[1];
             java.util.List<Thread> threads = new java.util.ArrayList<>();
             for (String candidate : batch) {
@@ -592,12 +582,31 @@ public class WfdService extends Service {
 
         if (found != null) {
             dialedOut = true;
-            line("found peer at " + found.getInetAddress().getHostAddress());
+            lastPeerAddress = found.getInetAddress().getHostAddress();
+            line("found peer at " + lastPeerAddress);
             rtsp.useSocket(found);
         } else {
             line("no P2P peer answered on " + RtspSink.CONTROL_PORT + "; will retry");
         }
         scanning = false;
+    }
+
+    private java.net.Socket connectPreferred(WifiP2pInfo info, String ownerAddress) {
+        java.util.List<String> neighbors = java.util.Collections.emptyList();
+        IWfdPrivileged service = privileged;
+        android.net.wifi.p2p.WifiP2pGroup group = lastGroup;
+        if (info.isGroupOwner && service != null && group != null) {
+            try {
+                neighbors = java.util.Arrays.asList(service.peerAddresses(group.getInterface()));
+            } catch (Exception e) {
+                line("could not get P2P neighbors: " + e);
+            }
+        }
+        for (String address : PeerAddresses.preferred(info.isGroupOwner, ownerAddress, neighbors, lastPeerAddress)) {
+            java.net.Socket socket = connectPeer(address, 300);
+            if (socket != null) return socket;
+        }
+        return null;
     }
 
     private java.net.Socket connectPeer(String address, int timeout) {

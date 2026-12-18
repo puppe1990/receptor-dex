@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.Surface;
+import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -329,6 +330,39 @@ public class MainActivity extends Activity {
     public boolean onKeyUp(int keyCode, android.view.KeyEvent event) {
         if (bound && service != null && remote().onKeyUp(event)) return true;
         return super.onKeyUp(keyCode, event);
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (bound && service != null && service.getState() == WfdService.State.STREAMING
+                && service.uibcReady()) {
+            int type;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: type = UibcSender.TOUCH_DOWN; break;
+                case MotionEvent.ACTION_MOVE: type = UibcSender.TOUCH_MOVE; break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: type = UibcSender.TOUCH_UP; break;
+                default: return true;
+            }
+            forwardPointer(type, event);
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override public boolean onGenericMotionEvent(MotionEvent event) {
+        if (bound && service != null && service.getState() == WfdService.State.STREAMING
+                && service.uibcReady() && event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
+            forwardPointer(UibcSender.TOUCH_MOVE, event);
+            return true;
+        }
+        return super.onGenericMotionEvent(event);
+    }
+
+    private void forwardPointer(int type, MotionEvent event) {
+        View view = getWindow().getDecorView();
+        int x = PointerCoordinates.scale(event.getX(), view.getWidth(), RemoteInput.SOURCE_WIDTH);
+        int y = PointerCoordinates.scale(event.getY(), view.getHeight(), RemoteInput.SOURCE_HEIGHT);
+        remote().onPointer(type, x, y);
     }
 
     /** Draws the remote's pointer as a ring that fades after a moment, plus short messages, so it

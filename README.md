@@ -9,6 +9,8 @@ Miracast / Wi-Fi Display **receiver (sink) for Android TV** that lets you use **
 > Detailed status: [REQUIREMENTS.md](REQUIREMENTS.md) · architecture: [SPEC.md](SPEC.md) · licenses: [NOTICE.md](NOTICE.md)
 > (SPEC and REQUIREMENTS are in Spanish for now; a machine translation is good enough to follow them.)
 
+This fork has also been tested on a Galaxy S9+ (Android 10) and an HY300 `rk3326_sgo` projector (Android 12). The receiver negotiated 1920×1080 H.264 video and LPCM audio, rendered the desktop, and connected the UIBC input channel. Initial connection attempts can still require a retry.
+
 ## Screenshots
 
 | Samsung DeX on the TV (Galaxy S23 Ultra → Philips OLED718) | App status screen on the TV |
@@ -39,6 +41,8 @@ The HY300 `rk3326_sgo` Android 12 userdebug firmware denies the shell identity p
 | Back (hold) | Back (Esc) |
 | Green / Yellow | Scroll up / down |
 | Red / Blue | Zoom − / + |
+
+During streaming, taps and pointer movement on the receiver are also forwarded through UIBC, scaled to the Full HD source.
 
 **If the connection fails:** close DeX on the phone, toggle its Wi-Fi off and on, and retry.
 

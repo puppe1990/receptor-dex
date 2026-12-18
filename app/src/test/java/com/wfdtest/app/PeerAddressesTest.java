@@ -30,4 +30,9 @@ public class PeerAddressesTest {
     @Test public void fallbackUsesTheActualGroupSubnet() {
         assertEquals("192.168.17.90", PeerAddresses.fallback("192.168.17.1").get(0));
     }
+
+    @Test public void prioritizesTheLastPeerWhileTheNewDhcpLeaseIsPending() {
+        assertEquals(Collections.singletonList("192.168.49.135"),
+                PeerAddresses.preferred(true, "192.168.49.1", Collections.emptyList(), "192.168.49.135"));
+    }
 }

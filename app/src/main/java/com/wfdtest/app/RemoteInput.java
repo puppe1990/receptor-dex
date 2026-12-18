@@ -124,6 +124,15 @@ final class RemoteInput {
         return false;
     }
 
+    void onPointer(int type, int sourceX, int sourceY) {
+        x = sourceX;
+        y = sourceY;
+        if (type == UibcSender.TOUCH_DOWN) pressed = true;
+        if (type == UibcSender.TOUCH_UP) pressed = false;
+        out.pointer(type, x, y);
+        feedback.pointerAt(x, y, pressed);
+    }
+
     private void move(int dx, int dy, int repeat) {
         int step = 8 + Math.min(repeat, 40) * 3;
         x = Math.max(0, Math.min(SOURCE_WIDTH - 1, x + dx * step));

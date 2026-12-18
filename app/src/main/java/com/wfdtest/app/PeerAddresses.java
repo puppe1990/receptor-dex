@@ -25,6 +25,10 @@ final class PeerAddresses {
     }
 
     static List<String> preferred(boolean owner, String ownerAddress, List<String> neighbors) {
+        return preferred(owner, ownerAddress, neighbors, null);
+    }
+
+    static List<String> preferred(boolean owner, String ownerAddress, List<String> neighbors, String lastPeer) {
         String prefix = prefix(ownerAddress);
         if (prefix == null) return Collections.emptyList();
         if (!owner) return Collections.singletonList(ownerAddress);
@@ -32,6 +36,7 @@ final class PeerAddresses {
         for (String neighbor : neighbors) {
             if (!ownerAddress.equals(neighbor) && prefix.equals(prefix(neighbor))) peers.add(neighbor);
         }
+        if (!ownerAddress.equals(lastPeer) && prefix.equals(prefix(lastPeer))) peers.add(lastPeer);
         return new ArrayList<>(peers);
     }
 
